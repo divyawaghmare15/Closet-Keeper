@@ -1,7 +1,10 @@
 'use client';
 
 import { useEffect, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { ImageCropper } from '@/components/add-item/ImageCropper';
 import { MiscPhotoPicker } from '@/components/misc/MiscPhotoPicker';
+import { compressDataUrl, cropDataUrl } from '@/lib/imageProcess';
 import { miscCoverStyle } from '@/lib/miscCover';
 import type { MiscCard, MiscPiece } from '@/types';
 
@@ -47,6 +50,7 @@ export function MiscCardSheet({
     isNew ? 'create' : 'gallery',
   );
   const [pending, setPending] = useState<MiscPiece[]>([]);
+  const [croppingPendingId, setCroppingPendingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -55,6 +59,7 @@ export function MiscCardSheet({
     setDraft(card ?? emptyCard());
     setView(isNew ? 'create' : 'gallery');
     setPending([]);
+    setCroppingPendingId(null);
     setError('');
     setSelectedId(null);
   }, [card, isNew]);
@@ -62,6 +67,30 @@ export function MiscCardSheet({
   const cover = miscCoverStyle(draft.title, draft.id);
   const count = draft.pieces.reduce((sum, piece) => sum + piece.quantity, 0);
   const selected = draft.pieces.find((piece) => piece.id === selectedId);
+  const croppingPending = pending.find((piece) => piece.id === croppingPendingId);
+
+  async function handleCropPending(crop: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  }) {
+    if (!croppingPending) return;
+    const targetId = croppingPending.id;
+    const source = croppingPending.imageUrl;
+    setCroppingPendingId(null);
+    try {
+      const cropped = await cropDataUrl(source, crop);
+      const compressed = await compressDataUrl(cropped);
+      setPending((prev) =>
+        prev.map((entry) =>
+          entry.id === targetId ? { ...entry, imageUrl: compressed } : entry,
+        ),
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not crop photo.');
+    }
+  }
 
   async function persist(next: MiscCard) {
     setSaving(true);
@@ -275,17 +304,26 @@ export function MiscCardSheet({
                           placeholder="Color, size…"
                           className="w-full rounded-lg border border-border bg-surface-elevated px-2 py-1.5 text-sm"
                         />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setPending((prev) =>
-                              prev.filter((entry) => entry.id !== piece.id),
-                            )
-                          }
-                          className="text-xs font-semibold text-muted hover:text-red-700"
-                        >
-                          Remove
-                        </button>
+                        <div className="flex items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setCroppingPendingId(piece.id)}
+                            className="text-xs font-semibold text-accent hover:underline"
+                          >
+                            Crop
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPending((prev) =>
+                                prev.filter((entry) => entry.id !== piece.id),
+                              )
+                            }
+                            className="text-xs font-semibold text-muted hover:text-red-700"
+                          >
+                            Remove
+                          </button>
+                        </div>
                       </div>
                     </li>
                   ))}
@@ -508,6 +546,19 @@ export function MiscCardSheet({
           </>
         )}
       </div>
+      {croppingPending &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <ImageCropper
+            imageUrl={croppingPending.imageUrl}
+            onCancel={() => setCroppingPendingId(null)}
+            onSkip={() => setCroppingPendingId(null)}
+            onConfirm={(crop) => {
+              void handleCropPending(crop);
+            }}
+          />,
+          document.body,
+        )}
     </div>
   );
 }

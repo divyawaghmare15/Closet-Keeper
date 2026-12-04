@@ -1,7 +1,9 @@
 'use client';
 
 import { useRef, useState, type ChangeEvent } from 'react';
-import { compressDataUrl, fileToDataUrl } from '@/lib/imageProcess';
+import { createPortal } from 'react-dom';
+import { ImageCropper } from '@/components/add-item/ImageCropper';
+import { compressDataUrl, cropDataUrl, fileToDataUrl } from '@/lib/imageProcess';
 
 export function MiscPhotoPicker({
   label = 'Add photos',
@@ -16,12 +18,24 @@ export function MiscPhotoPicker({
 }) {
   const cameraRef = useRef<HTMLInputElement>(null);
   const galleryRef = useRef<HTMLInputElement>(null);
+  const [pendingRaw, setPendingRaw] = useState('');
   const [busy, setBusy] = useState(false);
 
   async function handleFiles(fileList: FileList | null) {
     const files = fileList ? Array.from(fileList) : [];
     const images = files.filter((file) => file.type.startsWith('image/'));
     if (!images.length) return;
+
+    if (images.length === 1) {
+      setBusy(true);
+      try {
+        const raw = await fileToDataUrl(images[0]);
+        setPendingRaw(raw);
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
 
     setBusy(true);
     try {
@@ -31,6 +45,38 @@ export function MiscPhotoPicker({
         urls.push(await compressDataUrl(raw));
       }
       await onPhotos(urls);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function applyCrop(crop: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  }) {
+    const source = pendingRaw;
+    setPendingRaw('');
+    if (!source) return;
+    setBusy(true);
+    try {
+      const cropped = await cropDataUrl(source, crop);
+      const compressed = await compressDataUrl(cropped);
+      await onPhotos([compressed]);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function skipCrop() {
+    const source = pendingRaw;
+    setPendingRaw('');
+    if (!source) return;
+    setBusy(true);
+    try {
+      const compressed = await compressDataUrl(source);
+      await onPhotos([compressed]);
     } finally {
       setBusy(false);
     }
@@ -76,6 +122,21 @@ export function MiscPhotoPicker({
           event.target.value = '';
         }}
       />
+      {pendingRaw &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <ImageCropper
+            imageUrl={pendingRaw}
+            onCancel={() => setPendingRaw('')}
+            onSkip={() => {
+              void skipCrop();
+            }}
+            onConfirm={(crop) => {
+              void applyCrop(crop);
+            }}
+          />,
+          document.body,
+        )}
     </div>
   );
 }
