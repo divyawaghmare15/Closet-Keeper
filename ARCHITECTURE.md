@@ -1,178 +1,137 @@
-# ARCHITECTURE.md: Digital Wardrobe & Outfit Planner (ClosetKeeper)
+# ARCHITECTURE.md — ClosetKeeper
 
 ## 1. Executive Summary & Tech Stack
 
-This document details the system architecture, component organization, and data lifecycle for **ClosetKeeper**. The architecture is structured for high modularity, performance, and responsive mobile-first performance.
+**ClosetKeeper** is a mobile-first, installable PWA for digitizing a personal wardrobe, tracking laundry status, organizing extras (jewelry, bags, footwear), and generating occasion- and season-aware outfit suggestions.
 
 ### Tech Stack Overview
-* **Framework:** Next.js (React) with App Router
-* **Styling:** Tailwind CSS (Mobile-first responsive design)
-* **State Management:** React Context API / Custom Hooks (Client state & UI filters)
-* **Data Persistence (POC):** Browser `localStorage` abstraction layer (designed for seamless migration to Supabase/PostgreSQL)
-* **Image Processing & Storage:** Client-side HTML5 Canvas / Data URLs (for local compression and background isolation)
-* **Icons & UI Utilities:** Lucide React icons, Tailwind Merge
+* **Framework:** Next.js 16 (App Router), React 19, TypeScript
+* **Styling:** Tailwind CSS 4 (mobile-first responsive UI with safe-area support)
+* **PWA:** Web App Manifest (`src/app/manifest.ts`), iOS & Android icons, minimal Service Worker (`public/sw.js`)
+* **State Management:** React Context API (`AuthContext`, `WardrobeContext`)
+* **Backend & Database:** Supabase (PostgreSQL, Email Auth, Storage bucket for item photos)
+  * Includes a browser `localStorage` fallback when Supabase env vars are not configured
+* **AI Services:** Google Gemini via Next.js API routes (auto-tagging photos & outfit recommendations), with local heuristic fallbacks
+* **Image Processing:** Client-side HTML5 Canvas (`cropDataUrl`, `compressDataUrl`, `detectDominantColor`)
+* **Hosting & Scheduled Jobs:** Vercel (GitHub auto-deploy + Vercel Cron keep-awake ping)
 
 ---
 
 ## 2. High-Level System Architecture
-+-----------------------------------------------------------------------+
-|                            CLIENT LAYER                               |
-|                                                                       |
-|   +-----------------------+     +---------------------------------+   |
-|   |   UI Components       | <-> |   State Management              |   |
-|   |   (Grid, Builder,     |     |   (React Context / Custom Hooks)|   |
-|   |    Upload Form)       |     +---------------------------------+   |
-|   +-----------------------+                      ^                    |
-|               |                                  |                    |
-+---------------|----------------------------------|--------------------+
-|                                  |
-v                                  v
-+-----------------------------------------------------------------------+
-|                          SERVICE LAYER                                |
-|                                                                       |
-|   +-----------------------+     +---------------------------------+   |
-|   |  Image Service        |     |  Storage Adapter                |   |
-|   |  (Canvas / Crop)      |     |  (LocalStorage Engine)          |   |
-|   +-----------------------+     +---------------------------------+   |
-+-----------------------------------------------------------------------+
 
+```text
++-------------------------------------------------------------------------+
+|                       CLIENT (Browser / Installed PWA)                  |
+|                                                                         |
+|  Next.js App Router UI (Home, Wardrobe, Add Item, Outfits, Extras, You) |
+|  Context Layer: AuthContext + WardrobeContext                           |
+|  Client Utilities: Canvas Crop/Compress, Friendly Errors, OfflineBanner |
++-------------------+---------------------------------+-------------------+
+                    |                                 |
+                    v                                 v
++-----------------------------------+   +---------------------------------+
+|   NEXT.JS API ROUTES (Vercel)     |   |     SUPABASE (Cloud Backend)    |
+|                                   |   |                                 |
+|  • POST /api/auto-tag             |   |  • Auth (Email / Password)      |
+|  • POST /api/suggest-outfits      |   |  • PostgreSQL:                  |
+|  • GET  /api/cron/keep-awake      |   |      clothing_items             |
+|      (Vercel Cron every 3 days)   |   |      saved_outfits              |
++-------------------+---------------+   |      capsules                   |
+                    |                   |      misc_cards                 |
+                    v                   |  • Storage (clothing images)    |
++-----------------------------------+   +---------------------------------+
+|       GOOGLE GEMINI API           |
+|  (Vision tagging + Outfit ideas)  |
++-----------------------------------+
+```
 
 ---
 
-## 3. Directory & Component Structure
+## 3. Directory Structure
 
+```text
 closet-keeper/
-├── PRD.md
 ├── ARCHITECTURE.md
-├── README.md
+├── PRD.md
+├── vercel.json                        # Vercel Cron schedule (/api/cron/keep-awake)
 ├── public/
-│   └── favicon.ico
+│   ├── sw.js                          # Minimal service worker for PWA installability
+│   └── icons/                         # 192x192 and 512x512 PWA icons
+├── supabase/
+│   ├── SETUP.md                       # Step-by-step Supabase setup guide
+│   ├── schema.sql                     # Full schema + storage policies
+│   ├── schema-outfits-capsules.sql
+│   ├── schema-misc.sql
+│   └── schema-wear-count.sql
 └── src/
-├── app/
-│   ├── layout.tsx            # Root layout with Provider wrappers
-│   ├── page.tsx              # Home / Dashboard screen
-│   ├── wardrobe/
-│   │   └── page.tsx          # Wardrobe Inventory & Grid screen
-│   ├── add-item/
-│   │   └── page.tsx          # Photo upload & tagging form screen
-│   └── generator/
-│       └── page.tsx          # Outfit generator & recommendation screen
-├── components/
-│   ├── common/
-│   │   ├── Header.tsx        # Application top navigation bar
-│   │   ├── BottomNav.tsx     # Mobile sticky navigation
-│   │   └── Badge.tsx         # Tag badge for status & categories
-│   ├── wardrobe/
-│   │   ├── WardrobeGrid.tsx  # Responsive item cards grid
-│   │   ├── ItemCard.tsx      # Individual clothing card with toggles
-│   │   ├── FilterBar.tsx     # Category, Occasion, and Status filters
-│   │   └── SearchInput.tsx   # Search bar input
-│   ├── add-item/
-│   │   ├── ImageUploader.tsx # Photo capture, drop, and preview
-│   │   └── TaggingForm.tsx   # Metadata selection controls
-│   └── generator/
-│       ├── OutfitCard.tsx    # Paired outfit set view
-│       └── MatchControls.tsx # Occasion & filter selector
-├── context/
-│   └── WardrobeContext.tsx   # Context API for local state management
-├── hooks/
-│   ├── useWardrobe.ts        # Custom hook for CRUD operations
-│   └── useImageProcess.ts    # Custom hook for image compression & crop
-├── lib/
-│   ├── constants.ts          # Default categories, occasions, colors
-│   ├── storage.ts            # LocalStorage engine with schema validation
-│   └── matchingEngine.ts     # Rule-based outfit generator logic
-└── types/
-└── index.ts              # TypeScript interfaces and type definitions
-
+    ├── app/
+    │   ├── layout.tsx                 # Root layout, fonts, PWA/viewport metadata
+    │   ├── manifest.ts                # Dynamic /manifest.webmanifest
+    │   ├── apple-icon.png             # 180x180 iOS Home Screen icon
+    │   ├── page.tsx                   # Home / Morning Ritual Dashboard
+    │   ├── auth/page.tsx              # Sign in, Sign up, Password reset
+    │   ├── wardrobe/page.tsx          # Wardrobe grid, search, filters
+    │   ├── add-item/page.tsx          # Single & bulk item upload
+    │   ├── generator/page.tsx         # Outfit builder & AI suggestions
+    │   ├── misc/page.tsx              # Extras (jewelry, bags, sandals, etc.)
+    │   ├── capsule/page.tsx           # Capsule wardrobe planner
+    │   ├── pack/page.tsx              # Trip packing helper
+    │   ├── profile/page.tsx           # Account, preferences, sign out
+    │   └── api/
+    │       ├── auto-tag/route.ts      # Gemini vision auto-tagging endpoint
+    │       ├── suggest-outfits/route.ts # Gemini outfit suggestion endpoint
+    │       └── cron/keep-awake/route.ts # Secured DB ping for free-tier Supabase
+    ├── components/
+    │   ├── AppShell.tsx               # Header, OfflineBanner, AuthGate, BottomNav
+    │   ├── common/                    # Header, BottomNav, WeatherChip, OfflineBanner, PwaRegister
+    │   ├── home/                      # HomeDashboard
+    │   ├── wardrobe/                  # WardrobeGrid, ItemCard, FilterBar, EditItemSheet
+    │   ├── add-item/                  # ImageUploader, ImageCropper, TaggingForm, BulkImport
+    │   ├── generator/                 # OutfitBuilder, OutfitSuggestions, OutfitCard
+    │   └── misc/                      # MiscCardTile, MiscCardSheet, MiscPhotoPicker
+    ├── context/
+    │   ├── AuthContext.tsx            # Supabase session & user gender profile
+    │   └── WardrobeContext.tsx        # Items, outfits, capsules, extras state + sync
+    ├── lib/
+    │   ├── supabase/                  # client.ts, config.ts, auth.ts
+    │   ├── *Repository.ts             # Supabase CRUD + Storage upload helpers
+    │   ├── local*.ts                  # LocalStorage fallback helpers
+    │   ├── imageProcess.ts            # Canvas crop, compress, dominant color
+    │   ├── autoTag.ts                 # Client caller for /api/auto-tag + local fallback
+    │   ├── matchingEngine.ts          # Rule-based outfit pairing engine
+    │   ├── friendlyError.ts           # Human-friendly network/offline error mapping
+    │   └── constants.ts               # Categories, colors, occasions, seasons, sizes
+    └── types/
+        └── index.ts                   # Shared TypeScript models
+```
 
 ---
 
-## 4. TypeScript Type Definitions (`src/types/index.ts`)
+## 4. Core Data Flows
 
-```typescript
-export type Category = 
-  | 'Top' 
-  | 'Bottom' 
-  | 'One-Piece' 
-  | 'Layer' 
-  | 'Footwear' 
-  | 'Accessory';
+### Flow 1: Adding an Item (Photo → Crop → Auto-Tag → Save)
+1. User selects a photo via camera or gallery in `ImageUploader` (or `MiscPhotoPicker` in Extras).
+2. `ImageCropper` opens so the user can crop (or skip crop).
+3. `imageProcess.ts` crops and compresses the photo on HTML5 Canvas (`< 200KB`).
+4. `autoTag.ts` sends a downscaled image to `POST /api/auto-tag` (Google Gemini) and refines color using local dominant-color detection. If the API is unavailable, it falls back to local heuristics.
+5. On Save, `itemsRepository.ts` uploads the image to Supabase Storage and inserts the row into `clothing_items`.
 
-export type Occasion = 
-  | 'Casual' 
-  | 'Formal' 
-  | 'Festive' 
-  | 'Party' 
-  | 'Sports';
+### Flow 2: Outfit Suggestions
+1. User selects an occasion, season, and clean-only filter in `/generator`.
+2. `POST /api/suggest-outfits` asks Google Gemini to build coordinated outfits from the user's catalog.
+3. If Gemini is unavailable or unconfigured, `matchingEngine.ts` generates rule-based combinations locally (Top + Bottom or One-Piece, prioritized by least recently worn).
 
-export type Color = 
-  | 'Black' 
-  | 'White' 
-  | 'Blue' 
-  | 'Red' 
-  | 'Green' 
-  | 'Beige' 
-  | 'Multicolor';
+### Flow 3: Keeping Free-Tier Supabase Awake
+1. `vercel.json` schedules `GET /api/cron/keep-awake` every 3 days (`0 0 */3 * *`).
+2. The route validates `Authorization: Bearer <CRON_SECRET>` and runs a lightweight `SELECT id FROM capsules LIMIT 1` query against Supabase so the free-tier database stays active.
 
-export interface ClothingItem {
-  id: string;
-  title: string;
-  imageUrl: string;
-  category: Category;
-  occasions: Occasion[];
-  color: Color;
-  isClean: boolean;
-  lastWornDate: string | null; // ISO Date String
-  createdAt: string;          // ISO Date String
-}
+---
 
-export interface Outfit {
-  id: string;
-  title: string;
-  occasion: Occasion;
-  items: ClothingItem[];
-  isFavorite: boolean;
-  createdDate: string;
-}
+## 5. Environment Variables
 
-export interface FilterState {
-  category: Category | 'All';
-  occasion: Occasion | 'All';
-  isCleanOnly: boolean;
-  searchQuery: string;
-}
-
-5. Core Data Flows
-Flow 1: Item Ingestion & Image Compression
-[User Selects Photo] 
-        │
-        ▼
-[ImageUploader Component] 
-        │
-        ▼
-[useImageProcess Hook] ──(Compress Image to < 200KB via Canvas)──► [Base64 / DataURL]
-        │
-        ▼
-[TaggingForm Submission] 
-        │
-        ▼
-[useWardrobe.addItem()] ──(Validate & Format Schema)──► [Storage Adapter] ──► [LocalStorage]
-        │
-        ▼
-[WardrobeContext Updated] ──(Re-render Grid View)
-Flow 2: Outfit Matcher Execution
-[User Selects Occasion Filter (e.g., "Festive")]
-        │
-        ▼
-[matchingEngine.generateOutfits(items, occasion)]
-        │
-        ├─► 1. Filter items: item.isClean === true AND item.occasions.includes(occasion)
-        ├─► 2. Group items into buckets: Tops, Bottoms, One-Pieces, Layers, Footwear
-        ├─► 3. Generate Valid Pairs:
-        │       ├── Path A: 1 Top + 1 Bottom (+ Optional Layer + Footwear)
-        │       └── Path B: 1 One-Piece (+ Optional Layer + Footwear)
-        └─► 4. Sort combinations by least recently worn items (lastWornDate)
-        │
-        ▼
-[Render Recommended Outfit Cards in UI]
+| Variable | Scope | Purpose |
+| :--- | :--- | :--- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Client & Server | Supabase project URL |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Client & Server | Supabase public anon key |
+| `GEMINI_API_KEY` | Server only | Google Gemini API key for auto-tag & outfit suggestions |
+| `CRON_SECRET` | Server only (Production) | Bearer token authenticating Vercel Cron calls to `/api/cron/keep-awake` |

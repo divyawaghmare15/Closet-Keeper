@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useAuth } from '@/context/AuthContext';
+import { toFriendlyError } from '@/lib/friendlyError';
 import {
   clearLocalItems,
   countLocalItems,
@@ -204,7 +205,7 @@ export function WardrobeProvider({ children }: { children: ReactNode }) {
       setLocalCapsuleCount(countLocalCapsules());
       setLocalMiscCount(countLocalMiscCards());
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load wardrobe');
+      setError(toFriendlyError(err, 'Failed to load wardrobe'));
       setItems([]);
       setSavedOutfits([]);
       setCapsules([]);

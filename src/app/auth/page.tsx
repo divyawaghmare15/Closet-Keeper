@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
 import { useAuth } from '@/context/AuthContext';
+import { isNetworkError, toFriendlyError } from '@/lib/friendlyError';
 import type { Gender } from '@/types';
 
 type AuthMode = 'signin' | 'signup' | 'forgot' | 'update-password';
@@ -50,6 +51,7 @@ function AuthPageInner() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [canRetry, setCanRetry] = useState(false);
 
   useEffect(() => {
     if (modeFromUrl === 'update-password' || modeFromUrl === 'forgot') {
@@ -102,10 +104,10 @@ function AuthPageInner() {
     );
   }
 
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault();
+  async function submitAuth() {
     setBusy(true);
     setError('');
+    setCanRetry(false);
     setMessage('');
 
     try {
@@ -166,10 +168,19 @@ function AuthPageInner() {
       setMode('signin');
       setPassword('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Authentication failed');
+      setError(toFriendlyError(err, 'Authentication failed'));
+      setCanRetry(
+        isNetworkError(err) ||
+          (typeof navigator !== 'undefined' && navigator.onLine === false),
+      );
     } finally {
       setBusy(false);
     }
+  }
+
+  function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    void submitAuth();
   }
 
   const title =
@@ -306,12 +317,22 @@ function AuthPageInner() {
         ) : null}
 
         {error && (
-          <p
-            className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700"
+          <div
+            className="flex items-center justify-between gap-3 rounded-xl bg-red-50 px-3 py-2.5 text-sm text-red-700"
             role="alert"
           >
-            {error}
-          </p>
+            <span>{error}</span>
+            {canRetry && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void submitAuth()}
+                className="shrink-0 cursor-pointer rounded-lg bg-red-700 px-3 py-1 text-xs font-semibold text-white transition hover:bg-red-800 disabled:opacity-60"
+              >
+                Retry
+              </button>
+            )}
+          </div>
         )}
         {message && (
           <p className="rounded-xl bg-accent-soft px-3 py-2 text-sm text-accent">

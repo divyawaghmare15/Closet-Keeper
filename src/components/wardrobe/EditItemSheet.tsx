@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { useAuth } from '@/context/AuthContext';
 import { useWardrobe } from '@/context/WardrobeContext';
 import { compressDataUrl, fileToDataUrl } from '@/lib/imageProcess';
+import { toFriendlyError } from '@/lib/friendlyError';
 import {
   categoriesForGender,
   OCCASIONS,
@@ -120,7 +121,7 @@ export function EditItemSheet({
       });
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save');
+      setError(toFriendlyError(err, 'Failed to save'));
     } finally {
       setSaving(false);
     }

@@ -6,6 +6,7 @@ import { AuthGate } from '@/components/common/AuthGate';
 import { BackendBanner } from '@/components/common/BackendBanner';
 import { BottomNav } from '@/components/common/BottomNav';
 import { Header } from '@/components/common/Header';
+import { OfflineBanner } from '@/components/common/OfflineBanner';
 import { OnboardingTour } from '@/components/common/OnboardingTour';
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -15,13 +16,17 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   if (isAuthPage) {
     return (
-      <main className="mx-auto w-full min-w-0 flex-1">{children}</main>
+      <>
+        <OfflineBanner />
+        <main className="mx-auto w-full min-w-0 flex-1">{children}</main>
+      </>
     );
   }
 
   return (
     <>
       <Header />
+      <OfflineBanner />
       <BackendBanner />
       <main className="mx-auto w-full min-w-0 flex-1 pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-10">
         <AuthGate>{children}</AuthGate>

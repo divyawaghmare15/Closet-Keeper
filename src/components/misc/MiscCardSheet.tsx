@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { ImageCropper } from '@/components/add-item/ImageCropper';
 import { MiscPhotoPicker } from '@/components/misc/MiscPhotoPicker';
 import { compressDataUrl, cropDataUrl } from '@/lib/imageProcess';
+import { toFriendlyError } from '@/lib/friendlyError';
 import { miscCoverStyle } from '@/lib/miscCover';
 import type { MiscCard, MiscPiece } from '@/types';
 
@@ -107,7 +108,7 @@ export function MiscCardSheet({
       else setDraft(next);
       return true;
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save.');
+      setError(toFriendlyError(err, 'Could not save.'));
       return false;
     } finally {
       setSaving(false);
